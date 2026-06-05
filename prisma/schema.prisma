@@ -1,0 +1,31 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Photo {
+  id        String   @id @default(cuid())
+  key       String   @unique // S3 object key
+  url       String // public read URL
+  width     Int?
+  height    Int?
+  createdAt DateTime @default(now())
+  likes     Like[]
+
+  @@index([createdAt])
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  photoId   String
+  photo     Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  ipHash    String // sha256(ip + salt), one like per ip per photo
+  createdAt DateTime @default(now())
+
+  @@unique([photoId, ipHash])
+  @@index([photoId])
+}
