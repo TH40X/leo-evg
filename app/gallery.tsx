@@ -3,24 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import type { GalleryPhoto } from "@/src/lib/types";
 
-async function downloadPhoto(url: string) {
-  const filename = url.split("/").pop()?.split("?")[0] || "photo.jpg";
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("request failed");
-    const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = objectUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(objectUrl);
-  } catch {
-    // Fallback: open in a new tab so the user can save it manually.
-    window.open(url, "_blank", "noopener");
-  }
+function downloadPhoto(photoId: string) {
+  // Same-origin endpoint streams the image back with a
+  // `Content-Disposition: attachment` header, so the browser saves it to the
+  // downloads folder instead of opening it in a new tab. Going through our own
+  // server also sidesteps the CORS block on fetching directly from the S3 host.
+  const a = document.createElement("a");
+  a.href = `/api/photos/${photoId}/download`;
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 export default function Gallery({
@@ -89,7 +82,7 @@ function PhotoCard({
       </button>
 
       <DownloadButton
-        url={photo.url}
+        photoId={photo.id}
         className="absolute bottom-2 right-2 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
       />
     </div>
@@ -97,10 +90,10 @@ function PhotoCard({
 }
 
 function DownloadButton({
-  url,
+  photoId,
   className = "",
 }: {
-  url: string;
+  photoId: string;
   className?: string;
 }) {
   return (
@@ -108,7 +101,7 @@ function DownloadButton({
       type="button"
       onClick={(e) => {
         e.stopPropagation();
-        downloadPhoto(url);
+        downloadPhoto(photoId);
       }}
       aria-label="Télécharger la photo"
       className={`flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-sm font-medium text-white backdrop-blur-md transition active:scale-95 hover:bg-black/70 ${className}`}
@@ -227,7 +220,7 @@ function Lightbox({
           className="max-h-[88vh] max-w-full rounded-lg object-contain"
         />
 
-        <DownloadButton url={photo.url} className="absolute bottom-3 right-3" />
+        <DownloadButton photoId={photo.id} className="absolute bottom-3 right-3" />
       </div>
     </div>
   );
