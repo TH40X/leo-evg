@@ -3,54 +3,33 @@
 import { useCallback, useEffect, useState } from "react";
 import type { GalleryPhoto } from "@/src/lib/types";
 
+async function downloadPhoto(url: string) {
+  const filename = url.split("/").pop()?.split("?")[0] || "photo.jpg";
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("request failed");
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objectUrl);
+  } catch {
+    // Fallback: open in a new tab so the user can save it manually.
+    window.open(url, "_blank", "noopener");
+  }
+}
+
 export default function Gallery({
   initialPhotos,
 }: {
   initialPhotos: GalleryPhoto[];
 }) {
-  const [photos, setPhotos] = useState(initialPhotos);
+  const [photos] = useState(initialPhotos);
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
-
-  async function toggleLike(id: string) {
-    // Optimistic update.
-    setPhotos((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              likedByMe: !p.likedByMe,
-              likes: p.likes + (p.likedByMe ? -1 : 1),
-            }
-          : p,
-      ),
-    );
-
-    try {
-      const res = await fetch(`/api/photos/${id}/like`, { method: "POST" });
-      if (!res.ok) throw new Error("request failed");
-      const data: { likes: number; likedByMe: boolean } = await res.json();
-      setPhotos((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? { ...p, likes: data.likes, likedByMe: data.likedByMe }
-            : p,
-        ),
-      );
-    } catch {
-      // Revert on failure.
-      setPhotos((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                likedByMe: !p.likedByMe,
-                likes: p.likes + (p.likedByMe ? -1 : 1),
-              }
-            : p,
-        ),
-      );
-    }
-  }
 
   if (photos.length === 0) {
     return (
@@ -64,12 +43,7 @@ export default function Gallery({
     <>
       <div className="columns-2 gap-3 sm:columns-3 sm:gap-4 lg:columns-4">
         {photos.map((p, i) => (
-          <PhotoCard
-            key={p.id}
-            photo={p}
-            onLike={() => toggleLike(p.id)}
-            onZoom={() => setZoomIndex(i)}
-          />
+          <PhotoCard key={p.id} photo={p} onZoom={() => setZoomIndex(i)} />
         ))}
       </div>
 
@@ -78,7 +52,6 @@ export default function Gallery({
           photos={photos}
           index={zoomIndex}
           onNavigate={setZoomIndex}
-          onLike={toggleLike}
           onClose={() => setZoomIndex(null)}
         />
       )}
@@ -88,21 +61,16 @@ export default function Gallery({
 
 function PhotoCard({
   photo,
-  onLike,
   onZoom,
 }: {
   photo: GalleryPhoto;
-  onLike: () => void;
   onZoom: () => void;
 }) {
   const ratio =
     photo.width && photo.height ? photo.width / photo.height : undefined;
 
   return (
-    <div
-      data-protected
-      className="group relative mb-3 break-inside-avoid overflow-hidden rounded-xl bg-surface sm:mb-4"
-    >
+    <div className="group relative mb-3 break-inside-avoid overflow-hidden rounded-xl bg-surface sm:mb-4">
       <button
         type="button"
         onClick={onZoom}
@@ -120,59 +88,53 @@ function PhotoCard({
         />
       </button>
 
-      {/* Transparent shield: intercepts long-press / right-click over the image. */}
-      <div className="pointer-events-none absolute inset-0" aria-hidden />
-
-      <LikeButton
-        liked={photo.likedByMe}
-        count={photo.likes}
-        onClick={onLike}
-        className="absolute bottom-2 right-2"
+      <DownloadButton
+        url={photo.url}
+        className="absolute bottom-2 right-2 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
       />
     </div>
   );
 }
 
-function LikeButton({
-  liked,
-  count,
-  onClick,
+function DownloadButton({
+  url,
   className = "",
 }: {
-  liked: boolean;
-  count: number;
-  onClick: () => void;
+  url: string;
   className?: string;
 }) {
   return (
     <button
       type="button"
-      onClick={onClick}
-      aria-pressed={liked}
-      aria-label={liked ? "Retirer le like" : "Aimer"}
-      className={`flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-sm font-medium text-white backdrop-blur-md transition active:scale-95 ${className}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        downloadPhoto(url);
+      }}
+      aria-label="Télécharger la photo"
+      className={`flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-sm font-medium text-white backdrop-blur-md transition active:scale-95 hover:bg-black/70 ${className}`}
     >
-      <Heart filled={liked} />
-      <span className="tabular-nums">{count}</span>
+      <DownloadIcon />
+      <span>Télécharger</span>
     </button>
   );
 }
 
-function Heart({ filled }: { filled: boolean }) {
+function DownloadIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
       width="18"
       height="18"
       aria-hidden
-      className={filled ? "text-accent" : "text-white"}
-      fill={filled ? "currentColor" : "none"}
+      fill="none"
       stroke="currentColor"
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
     </svg>
   );
 }
@@ -181,13 +143,11 @@ function Lightbox({
   photos,
   index,
   onNavigate,
-  onLike,
   onClose,
 }: {
   photos: GalleryPhoto[];
   index: number;
   onNavigate: (i: number) => void;
-  onLike: (id: string) => void;
   onClose: () => void;
 }) {
   const photo = photos[index]!;
@@ -255,7 +215,6 @@ function Lightbox({
       )}
 
       <div
-        data-protected
         className="relative max-h-full max-w-full"
         onClick={(e) => e.stopPropagation()}
       >
@@ -267,14 +226,8 @@ function Lightbox({
           decoding="async"
           className="max-h-[88vh] max-w-full rounded-lg object-contain"
         />
-        <div className="pointer-events-none absolute inset-0" aria-hidden />
 
-        <LikeButton
-          liked={photo.likedByMe}
-          count={photo.likes}
-          onClick={() => onLike(photo.id)}
-          className="absolute bottom-3 right-3"
-        />
+        <DownloadButton url={photo.url} className="absolute bottom-3 right-3" />
       </div>
     </div>
   );
